@@ -28,6 +28,60 @@ export async function callSoftrTool<T = unknown>(token: string, name: string, ar
   }
 }
 
+type ToolContent = Array<{ type: "text"; text: string } | { type: "image"; source: { type: "base64"; media_type: "image/png" | "image/jpeg" | "image/gif" | "image/webp"; data: string } }>;
+
+export interface SoftrSession {
+  listTools(): Promise<Array<{ name: string; description?: string; inputSchema: unknown }>>;
+  /** Call a tool; errors come back as content so Claude can react to them. */
+  call(name: string, args: Record<string, unknown>): Promise<{ isError: boolean; content: ToolContent }>;
+  close(): Promise<void>;
+}
+
+const MAX_TOOL_TEXT = 60_000;
+
+/** A long-lived connection to Softr's MCP server, for builds that run Claude's tool calls locally. */
+export async function openSoftrSession(token: string): Promise<SoftrSession> {
+  const client = new Client({ name: "foundit", version: "0.1.0" });
+  const transport = new StreamableHTTPClientTransport(new URL(SOFTR_MCP_URL), {
+    requestInit: { headers: { Authorization: `Bearer ${token}` } },
+  });
+  await client.connect(transport);
+  return {
+    async listTools() {
+      const out: Array<{ name: string; description?: string; inputSchema: unknown }> = [];
+      let cursor: string | undefined;
+      do {
+        const page = await client.listTools(cursor ? { cursor } : undefined);
+        out.push(...page.tools);
+        cursor = page.nextCursor;
+      } while (cursor);
+      return out;
+    },
+    async call(name, args) {
+      try {
+        const res = await client.callTool({ name, arguments: args }, undefined, { timeout: 240_000 });
+        const content: ToolContent = [];
+        for (const c of (res.content ?? []) as Array<{ type: string; text?: string; data?: string; mimeType?: string }>) {
+          if (c.type === "text") {
+            const t = c.text ?? "";
+            content.push({ type: "text", text: t.length > MAX_TOOL_TEXT ? t.slice(0, MAX_TOOL_TEXT) + "\n[truncated]" : t });
+          } else if (c.type === "image" && c.data && /^image\/(png|jpeg|gif|webp)$/.test(c.mimeType ?? "")) {
+            content.push({ type: "image", source: { type: "base64", media_type: c.mimeType as "image/png", data: c.data } });
+          }
+        }
+        if (res.structuredContent && !content.some((c) => c.type === "text")) {
+          content.push({ type: "text", text: JSON.stringify(res.structuredContent).slice(0, MAX_TOOL_TEXT) });
+        }
+        if (content.length === 0) content.push({ type: "text", text: "(no output)" });
+        return { isError: Boolean(res.isError), content };
+      } catch (e) {
+        return { isError: true, content: [{ type: "text", text: `Tool call failed: ${e instanceof Error ? e.message : String(e)}` }] };
+      }
+    },
+    close: () => client.close(),
+  };
+}
+
 export interface Booking {
   id: string;
   customerName: string;

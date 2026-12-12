@@ -27,7 +27,7 @@ npm run dev
 | Build in Softr (background) | `POST /api/projects/:id/build`, then poll `GET /api/projects/:id` |
 
 ## Sign-in
-Founders sign in with a 6-digit email code (Supabase Auth). With no Supabase settings (local dev only) everyone gets an
+Founders sign in with an emailed link (Supabase Auth, PKCE via `/auth/callback`). Supabase only lets you edit email templates (to send a 6-digit code instead) after setting up custom SMTP. With no Supabase settings (local dev only) everyone gets an
 anonymous id. Production refuses to run signed-out.
 
 ## Long builds
@@ -36,10 +36,9 @@ each run saves Claude's conversation to the project, then calls `/api/projects/:
 `FOUNDIT_SECRET_KEY`) for the next slice. If a run dies, the next status poll resumes from the last checkpoint.
 
 ## Deploy (Vercel + Supabase)
-1. Supabase: create a project, run `supabase/schema.sql` in the SQL editor. In Authentication > Emails > Magic Link,
-   make the template show `{{ .Token }}` so founders get a code.
+1. Supabase: create a project, run `supabase/schema.sql` in the SQL editor.
 2. Vercel: import the GitHub repo, add the env vars from `.env.example`, deploy.
-3. Supabase Authentication > URL Configuration: set Site URL to the Vercel URL.
+3. Supabase Authentication > URL Configuration: set Site URL to the Vercel URL and add `https://<vercel-url>/auth/callback` to Redirect URLs.
 
 ## Not done yet
 - Change requests ("add a service", "change my prices") after launch
