@@ -1,69 +1,87 @@
-import Image from "next/image";
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import type { PublicProject } from "@/lib/types";
+
+const STATUS_LABEL: Record<string, string> = {
+  interviewing: "Telling FoundIt about it",
+  planned: "Plan ready to review",
+  approved: "Ready to build",
+  building: "Building…",
+  built: "Built, ready to launch",
+  published: "Live",
+  failed: "Needs attention",
+};
 
 export default function Home() {
+  const router = useRouter();
+  const [projects, setProjects] = useState<PublicProject[]>([]);
+  const [starting, setStarting] = useState(false);
+
+  useEffect(() => {
+    fetch("/api/projects").then((r) => r.json()).then(setProjects).catch(() => {});
+  }, []);
+
+  async function start() {
+    setStarting(true);
+    const res = await fetch("/api/projects", { method: "POST" });
+    const p: PublicProject = await res.json();
+    router.push(`/p/${p.id}`);
+  }
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
+    <main className="flex flex-1 flex-col px-6 py-10">
+      <div className="flex items-center gap-2 text-teal-700">
+        <span className="grid h-9 w-9 place-items-center rounded-xl bg-teal-700 font-bold text-white">F!</span>
+        <span className="text-lg font-semibold">FoundIt!</span>
+      </div>
+
+      <h1 className="mt-10 text-4xl font-bold leading-tight tracking-tight">
+        Your service business, live this week.
+      </h1>
+      <p className="mt-4 text-lg text-stone-600">
+        Tutoring, coaching, cleaning, training. Tell FoundIt about your idea and it writes your plan and builds your booking
+        website, customer logins and database. No code.
+      </p>
+
+      <button
+        onClick={start}
+        disabled={starting}
+        className="mt-8 rounded-2xl bg-teal-700 px-6 py-4 text-lg font-semibold text-white shadow-sm active:scale-[0.99] disabled:opacity-60"
+      >
+        {starting ? "Starting…" : "Start my business"}
+      </button>
+
+      <ol className="mt-10 space-y-3 text-stone-700">
+        {["Answer 6 quick questions", "Review your one-page plan", "FoundIt builds your booking site", "Tap launch and share your link"].map(
+          (s, i) => (
+            <li key={s} className="flex items-center gap-3">
+              <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-teal-100 text-sm font-semibold text-teal-800">
+                {i + 1}
+              </span>
+              {s}
+            </li>
+          ),
+        )}
+      </ol>
+
+      {projects.length > 0 && (
+        <section className="mt-12">
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-stone-500">Your businesses</h2>
+          <ul className="mt-3 space-y-2">
+            {projects.map((p) => (
+              <li key={p.id}>
+                <Link href={`/p/${p.id}`} className="block rounded-2xl bg-white p-4 shadow-sm ring-1 ring-stone-200">
+                  <div className="font-semibold">{p.plan?.businessName ?? "New business"}</div>
+                  <div className="text-sm text-stone-500">{STATUS_LABEL[p.status]}</div>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </main>
   );
 }
