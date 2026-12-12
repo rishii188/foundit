@@ -3,6 +3,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/browser";
+import { sendSignInLink } from "@/lib/supabase/otp";
 
 /** Passwordless sign-in: the founder enters their email, then taps the link Supabase emails them (or types a code, once custom email is set up). */
 export default function LoginForm() {
@@ -21,13 +22,7 @@ export default function LoginForm() {
     e.preventDefault();
     setBusy(true);
     setErr(null);
-    const { error } = await supabaseBrowser().auth.signInWithOtp({
-      email: email.trim(),
-      options: {
-        shouldCreateUser: true,
-        emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}`,
-      },
-    });
+    const { error } = await sendSignInLink(email.trim(), `${window.location.origin}/auth/confirm?next=${encodeURIComponent(next)}`);
     setBusy(false);
     if (error) return setErr(error.message);
     setStep("code");
@@ -58,14 +53,14 @@ export default function LoginForm() {
       {step === "email" ? (
         <form onSubmit={sendCode} className="mt-6 space-y-4">
           <p className="text-stone-600">We&apos;ll email you a sign-in link. No password needed.</p>
-          {linkFailed && <p className="text-red-700">That link expired or was opened in a different browser. Send a new one.</p>}
+          {linkFailed && <p className="text-red-700">That link expired or was already used. Send a new one.</p>}
           <input type="email" required autoComplete="email" inputMode="email" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} className={input} />
-          <button disabled={busy} className={button}>{busy ? "Sending…" : "Email me a code"}</button>
+          <button disabled={busy} className={button}>{busy ? "Sending…" : "Email me a sign-in link"}</button>
         </form>
       ) : (
         <form onSubmit={verify} className="mt-6 space-y-4">
           <p className="text-stone-600">
-            We sent a sign-in link to <strong>{email}</strong>. Open it on this device. If the email shows a code instead, enter it here.
+            We sent a sign-in link to <strong>{email}</strong>. Tap it on any device to sign in there. If the email shows a code instead, enter it here.
           </p>
           <input required autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6,10}" placeholder="Code (optional)" value={code} onChange={(e) => setCode(e.target.value)} className={`${input} tracking-widest`} />
           <button disabled={busy} className={button}>{busy ? "Checking…" : "Sign in"}</button>
