@@ -60,7 +60,7 @@ export default function LoginForm() {
           <p className="text-stone-600">We&apos;ll email you a sign-in link. No password needed.</p>
           {linkFailed && <p className="text-red-700">That link expired or was opened in a different browser. Send a new one.</p>}
           <input type="email" required autoComplete="email" inputMode="email" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} className={input} />
-          <button disabled={busy} className={button}>{busy ? "Sending…" : "Email me a code"}</button>
+          <button disabled={busy} className={button}>{busy ? "Sending…" : "Email me a sign-in link"}</button>
         </form>
       ) : (
         <form onSubmit={verify} className="mt-6 space-y-4">
