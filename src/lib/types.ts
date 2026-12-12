@@ -66,6 +66,8 @@ export interface Project {
   softrTokenEnc: string | null;
   softrAppId: string | null;
   softrStudioUrl: string | null;
+  softrDatabaseId: string | null;
+  bookingsTableId: string | null;
   previewUrl: string | null;
   liveUrl: string | null;
   buildLog: BuildLogEntry[];

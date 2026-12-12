@@ -1,6 +1,6 @@
 import { after, NextResponse } from "next/server";
 import { buildSoftrApp } from "@/lib/claude";
-import { decrypt } from "@/lib/crypto";
+import { softrTokenFor } from "@/lib/softr-token";
 import { ownedProject } from "@/lib/session";
 import { log, store } from "@/lib/store";
 import { toPublic } from "@/lib/types";
@@ -16,8 +16,7 @@ export async function POST(_req: Request, ctx: RouteContext<"/api/projects/[id]/
   if (!p.plan || !["approved", "failed"].includes(p.status)) {
     return NextResponse.json({ error: "Approve the plan first" }, { status: 409 });
   }
-  // Pilot: founders' apps live in FoundIt's workspace. A per-founder token wins if set.
-  const token = p.softrTokenEnc ? decrypt(p.softrTokenEnc) : process.env.SOFTR_PLATFORM_TOKEN;
+  const token = softrTokenFor(p);
   if (!token) return NextResponse.json({ error: "Softr is not connected" }, { status: 500 });
 
   const plan = p.plan;
@@ -31,6 +30,8 @@ export async function POST(_req: Request, ctx: RouteContext<"/api/projects/[id]/
         status: result.applicationId ? "built" : "failed",
         softrAppId: result.applicationId,
         softrStudioUrl: result.studioUrl,
+        softrDatabaseId: result.databaseId,
+        bookingsTableId: result.bookingsTableId,
         previewUrl: result.previewUrl,
         error: result.applicationId ? null : "The build finished without an app. " + result.summary,
       });

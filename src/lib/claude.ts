@@ -60,6 +60,8 @@ export async function generatePlan(history: ChatMessage[]): Promise<BusinessPlan
 
 export interface BuildResult {
   applicationId: string | null;
+  databaseId: string | null;
+  bookingsTableId: string | null;
   studioUrl: string | null;
   previewUrl: string | null;
   summary: string;
@@ -85,22 +87,24 @@ Hard rules:
 - Do NOT delete anything you did not create in this session.
 
 When finished, end your final message with exactly one line in this format and nothing after it:
-RESULT {"applicationId": "...", "studioUrl": "...", "previewUrl": "...", "summary": "one or two sentences"}`;
+RESULT {"applicationId": "...", "databaseId": "...", "bookingsTableId": "...", "studioUrl": "...", "previewUrl": "...", "summary": "one or two sentences"}`;
 }
 
 function parseResult(text: string): BuildResult {
   const line = text.split("\n").reverse().find((l) => l.trim().startsWith("RESULT "));
-  if (!line) return { applicationId: null, studioUrl: null, previewUrl: null, summary: text.slice(-500) };
+  if (!line) return { applicationId: null, databaseId: null, bookingsTableId: null, studioUrl: null, previewUrl: null, summary: text.slice(-500) };
   try {
     const r = JSON.parse(line.trim().slice("RESULT ".length));
     return {
       applicationId: r.applicationId ?? null,
+      databaseId: r.databaseId ?? null,
+      bookingsTableId: r.bookingsTableId ?? null,
       studioUrl: r.studioUrl ?? null,
       previewUrl: r.previewUrl ?? null,
       summary: r.summary ?? "",
     };
   } catch {
-    return { applicationId: null, studioUrl: null, previewUrl: null, summary: line };
+    return { applicationId: null, databaseId: null, bookingsTableId: null, studioUrl: null, previewUrl: null, summary: line };
   }
 }
 

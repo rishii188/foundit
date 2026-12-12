@@ -51,7 +51,7 @@ export default function ProjectView() {
       {project.status === "interviewing" && <Interview project={project} onChange={setProject} />}
       {project.status === "planned" && project.plan && <PlanReview project={project} onChange={setProject} />}
       {["approved", "building", "failed"].includes(project.status) && <Build project={project} onChange={setProject} />}
-      {["built", "published"].includes(project.status) && <Dashboard project={project} />}
+      {["built", "published"].includes(project.status) && <Dashboard project={project} onChange={setProject} />}
     </Shell>
   );
 }
@@ -330,26 +330,87 @@ function Build({ project, onChange }: { project: PublicProject; onChange: (p: Pu
 }
 
 // ---------------- Dashboard ----------------
-function Dashboard({ project }: { project: PublicProject }) {
+type Booking = { id: string; customerName: string; customerEmail: string; service: string; when: string; status: string; notes: string };
+
+function Dashboard({ project, onChange }: { project: PublicProject; onChange: (p: PublicProject) => void }) {
   const plan = project.plan!;
+  const [bookings, setBookings] = useState<Booking[] | null>(null);
+  const [launching, setLaunching] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    api<Booking[]>(`/api/projects/${project.id}/bookings`)
+      .then((b) => alive && setBookings(b))
+      .catch(() => alive && setBookings([]));
+    return () => {
+      alive = false;
+    };
+  }, [project.id]);
+
+  async function launch() {
+    setLaunching(true);
+    setErr(null);
+    try {
+      onChange(await api<PublicProject>(`/api/projects/${project.id}/publish`, { method: "POST" }));
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setLaunching(false);
+    }
+  }
+
+  const live = project.status === "published";
   return (
     <div className="space-y-4">
       <div className="rounded-2xl bg-teal-700 p-5 text-white">
-        <div className="text-sm opacity-80">{project.status === "published" ? "Live" : "Built, not live yet"}</div>
+        <div className="text-sm opacity-80">{live ? "Live" : "Built, not live yet"}</div>
         <div className="mt-1 text-xl font-semibold">{plan.businessName}</div>
         <div className="mt-4 flex flex-wrap gap-2">
-          {project.liveUrl && <a href={project.liveUrl} className="rounded-xl bg-white px-4 py-2 font-semibold text-teal-800">Open site</a>}
-          {project.previewUrl && !project.liveUrl && (
+          {live && project.liveUrl && (
+            <>
+              <a href={project.liveUrl} className="rounded-xl bg-white px-4 py-2 font-semibold text-teal-800">Open site</a>
+              <button
+                onClick={() => navigator.share?.({ title: plan.businessName, url: project.liveUrl! }) ?? navigator.clipboard.writeText(project.liveUrl!)}
+                className="rounded-xl bg-teal-600 px-4 py-2 font-semibold"
+              >
+                Share link
+              </button>
+            </>
+          )}
+          {!live && project.previewUrl && (
             <a href={project.previewUrl} className="rounded-xl bg-white px-4 py-2 font-semibold text-teal-800">Preview</a>
           )}
+          {!live && (
+            <button onClick={launch} disabled={launching} className="rounded-xl bg-amber-400 px-4 py-2 font-semibold text-stone-900 disabled:opacity-60">
+              {launching ? "Launching…" : "Launch my site"}
+            </button>
+          )}
         </div>
+        {err && <p className="mt-3 text-sm text-red-100">{err}</p>}
       </div>
+
+      <Card title="Bookings">
+        {bookings === null && <p className="text-sm text-stone-500">Loading…</p>}
+        {bookings?.length === 0 && <p className="text-sm text-stone-500">No bookings yet. Share your link to get your first one.</p>}
+        <ul className="divide-y divide-stone-100">
+          {bookings?.map((b) => (
+            <li key={b.id} className="py-3">
+              <div className="flex justify-between gap-2">
+                <span className="font-medium">{b.customerName || b.customerEmail || "Customer"}</span>
+                <span className="text-sm text-stone-500">{b.status}</span>
+              </div>
+              <div className="text-sm text-stone-600">{[b.service, b.when].filter(Boolean).join(" · ")}</div>
+            </li>
+          ))}
+        </ul>
+      </Card>
+
       <Card title="This week">
         <ol className="list-decimal space-y-1 pl-5 text-stone-700">
           {plan.firstSteps.slice(0, 5).map((s, i) => <li key={i}>{s}</li>)}
         </ol>
       </Card>
-      <p className="text-center text-sm text-stone-500">Bookings, launch and change requests are coming next.</p>
     </div>
   );
 }

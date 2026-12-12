@@ -28,6 +28,8 @@ function blank(ownerId: string): Project {
     softrTokenEnc: null,
     softrAppId: null,
     softrStudioUrl: null,
+    softrDatabaseId: null,
+    bookingsTableId: null,
     previewUrl: null,
     liveUrl: null,
     buildLog: [],
