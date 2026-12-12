@@ -56,18 +56,25 @@ function str(v: unknown): string {
 export async function listBookings(token: string, databaseId: string, tableId: string): Promise<Booking[]> {
   const table = await callSoftrTool<{ fields?: Field[]; table?: { fields?: Field[] } }>(token, "database_get_table", { databaseId, tableId });
   const fields = table.fields ?? table.table?.fields ?? [];
-  const byName = (re: RegExp) => fields.find((f) => re.test(f.name))?.id;
+  // Prefer the exact names FoundIt's build recipe creates, then fall back to looser matches.
+  const byName = (...res: RegExp[]) => {
+    for (const re of res) {
+      const f = fields.find((x) => re.test(x.name));
+      if (f) return f.id;
+    }
+    return undefined;
+  };
   const ids = {
-    name: byName(/customer.*name|^name$/i),
+    name: byName(/^customer$/i, /customer.*name/i, /^name$/i),
     email: byName(/email/i),
-    service: byName(/service/i),
-    when: byName(/date|time|when/i),
-    status: byName(/status/i),
-    notes: byName(/note/i),
+    service: byName(/^service$/i, /service/i),
+    when: byName(/^start$/i, /date|when|^time$/i),
+    status: byName(/^status$/i),
+    notes: byName(/^notes?$/i),
   };
   const res = await callSoftrTool<{ records?: RecordRow[] } | RecordRow[]>(token, "database_list_records", { databaseId, tableId });
   const rows = Array.isArray(res) ? res : (res.records ?? []);
-  return rows.map((r) => ({
+  const out = rows.map((r) => ({
     id: r.id,
     customerName: ids.name ? str(r.fields[ids.name]) : "",
     customerEmail: ids.email ? str(r.fields[ids.email]) : "",
@@ -76,4 +83,5 @@ export async function listBookings(token: string, databaseId: string, tableId: s
     status: ids.status ? str(r.fields[ids.status]) : "",
     notes: ids.notes ? str(r.fields[ids.notes]) : "",
   }));
+  return out.sort((a, b) => a.when.localeCompare(b.when));
 }

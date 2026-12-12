@@ -19,14 +19,20 @@ export default function Home() {
   const router = useRouter();
   const [projects, setProjects] = useState<PublicProject[]>([]);
   const [starting, setStarting] = useState(false);
+  const [me, setMe] = useState<{ signedIn: boolean; email: string | null; authEnabled: boolean } | null>(null);
 
   useEffect(() => {
-    fetch("/api/projects").then((r) => r.json()).then(setProjects).catch(() => {});
+    fetch("/api/me").then((r) => r.json()).then(setMe).catch(() => {});
+    fetch("/api/projects")
+      .then((r) => (r.ok ? r.json() : []))
+      .then(setProjects)
+      .catch(() => {});
   }, []);
 
   async function start() {
     setStarting(true);
     const res = await fetch("/api/projects", { method: "POST" });
+    if (res.status === 401) return router.push("/login");
     const p: PublicProject = await res.json();
     router.push(`/p/${p.id}`);
   }
@@ -36,6 +42,17 @@ export default function Home() {
       <div className="flex items-center gap-2 text-teal-700">
         <span className="grid h-9 w-9 place-items-center rounded-xl bg-teal-700 font-bold text-white">F!</span>
         <span className="text-lg font-semibold">FoundIt!</span>
+        {me?.authEnabled && (
+          <div className="ml-auto text-sm">
+            {me.signedIn ? (
+              <form action="/auth/signout" method="post">
+                <button className="text-stone-500 underline">Sign out</button>
+              </form>
+            ) : (
+              <Link href="/login" className="font-semibold text-teal-700">Sign in</Link>
+            )}
+          </div>
+        )}
       </div>
 
       <h1 className="mt-10 text-4xl font-bold leading-tight tracking-tight">

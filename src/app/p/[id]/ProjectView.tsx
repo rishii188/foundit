@@ -278,6 +278,12 @@ function Build({ project, onChange }: { project: PublicProject; onChange: (p: Pu
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState(project.founderName ?? "");
   const [email, setEmail] = useState(project.founderEmail ?? "");
+  // Default the owner email to the founder's FoundIt sign-in email.
+  useEffect(() => {
+    if (email) return;
+    fetch("/api/me").then((r) => r.json()).then((me: { email: string | null }) => me.email && setEmail((e) => e || me.email!)).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [err, setErr] = useState<string | null>(null);
 
   async function start() {
@@ -417,7 +423,7 @@ function Dashboard({ project, onChange }: { project: PublicProject; onChange: (p
                 <span className="font-medium">{b.customerName || b.customerEmail || "Customer"}</span>
                 <span className="text-sm text-stone-500">{b.status}</span>
               </div>
-              <div className="text-sm text-stone-600">{[b.service, b.when].filter(Boolean).join(" · ")}</div>
+              <div className="text-sm text-stone-600">{[b.service, formatWhen(b.when)].filter(Boolean).join(" · ")}</div>
             </li>
           ))}
         </ul>
@@ -430,4 +436,11 @@ function Dashboard({ project, onChange }: { project: PublicProject; onChange: (p
       </Card>
     </div>
   );
+}
+
+/** "Mon, Dec 15, 4:00 PM" in the founder's own time zone. */
+function formatWhen(iso: string) {
+  const d = new Date(iso);
+  if (!iso || Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }

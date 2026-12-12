@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { SUPABASE_URL } from "./supabase/config";
 import type { Project } from "./types";
 
 /**
@@ -84,7 +85,7 @@ const fileStore: Store = {
 let sb: SupabaseClient | null = null;
 function supabase(): SupabaseClient {
   if (!sb) {
-    sb = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
+    sb = createClient(SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
       auth: { persistSession: false },
     });
   }
@@ -115,7 +116,7 @@ const supabaseStore: Store = {
     return (data ?? []).map((r) => r.data as Project);
   },
   async update(id, patch) {
-    const current = await this.get(id);
+    const current = await supabaseStore.get(id);
     if (!current) throw new Error(`Project ${id} not found`);
     const next = { ...current, ...patch, updatedAt: new Date().toISOString() };
     const { error } = await supabase()
@@ -127,8 +128,13 @@ const supabaseStore: Store = {
   },
 };
 
-export const store: Store =
-  process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY ? supabaseStore : fileStore;
+function pickStore(): Store {
+  if (SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY) return supabaseStore;
+  // Vercel's disk is read-only and wiped between requests, so the file store is dev-only.
+  if (process.env.VERCEL) throw new Error("Set SUPABASE_SERVICE_ROLE_KEY and NEXT_PUBLIC_SUPABASE_URL on Vercel");
+  return fileStore;
+}
+export const store: Store = new Proxy({} as Store, { get: (_t, k: keyof Store) => pickStore()[k] });
 
 /** Append a line to a project's build log. */
 export async function log(id: string, message: string) {

@@ -1,13 +1,13 @@
 import { after, NextResponse } from "next/server";
 import { z } from "zod";
-import { buildSoftrApp } from "@/lib/claude";
+import { runBuildSlice } from "@/lib/build-runner";
 import { softrTokenFor } from "@/lib/softr-token";
 import { ownedProject } from "@/lib/session";
 import { log, store } from "@/lib/store";
 import { toPublic } from "@/lib/types";
 
-// The build runs after the response; give it the longest window the host allows.
-export const maxDuration = 800;
+// The build runs after the response in 300s slices (Vercel Hobby's limit); see build-runner.
+export const maxDuration = 300;
 
 /** Start building the founder's Softr app. Poll GET /api/projects/[id] for progress. */
 const Body = z.object({ name: z.string().trim().min(1).max(100), email: z.string().trim().email().max(200) });
@@ -25,27 +25,17 @@ export async function POST(req: Request, ctx: RouteContext<"/api/projects/[id]/b
   const founder = Body.safeParse(await req.json().catch(() => null));
   if (!founder.success) return NextResponse.json({ error: "Enter your name and email" }, { status: 400 });
 
-  const plan = p.plan;
-  const updated = await store.update(id, { status: "building", error: null, buildLog: [], founderName: founder.data.name, founderEmail: founder.data.email });
-  await log(id, "Starting build");
-
-  after(async () => {
-    try {
-      const result = await buildSoftrApp(plan, founder.data, token, (line) => log(id, line));
-      await store.update(id, {
-        status: result.applicationId ? "built" : "failed",
-        softrAppId: result.applicationId,
-        softrStudioUrl: result.studioUrl,
-        softrDatabaseId: result.databaseId,
-        bookingsTableId: result.bookingsTableId,
-        previewUrl: result.previewUrl,
-        error: result.applicationId ? null : "The build finished without an app. " + result.summary,
-      });
-      await log(id, result.summary || "Build finished");
-    } catch (e) {
-      await store.update(id, { status: "failed", error: e instanceof Error ? e.message : String(e) });
-    }
+  const updated = await store.update(id, {
+    status: "building",
+    error: null,
+    buildLog: [],
+    buildState: null,
+    founderName: founder.data.name,
+    founderEmail: founder.data.email,
   });
+  await log(id, "Starting build");
+  const origin = new URL(req.url).origin;
+  after(() => runBuildSlice(id, origin, { fresh: true }));
 
   return NextResponse.json(toPublic(updated), { status: 202 });
 }

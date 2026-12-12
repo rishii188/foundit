@@ -5,8 +5,8 @@ import { BusinessPlan, InterviewTurn, type ChatMessage } from "./types";
 export const MODEL = "claude-opus-5-5";
 const SOFTR_MCP_URL = "https://mcp.softr.io/mcp";
 
-// Reads ANTHROPIC_API_KEY from the environment.
-const client = new Anthropic();
+// FOUNDIT_ANTHROPIC_API_KEY wins: Claude Code cloud sessions hide ANTHROPIC_API_KEY.
+const client = new Anthropic({ apiKey: process.env.FOUNDIT_ANTHROPIC_API_KEY ?? process.env.ANTHROPIC_API_KEY });
 
 const INTERVIEW_SYSTEM = `You are FoundIt, a friendly startup co-founder helping a first-time solo founder launch a service booking business (tutoring, coaching, cleaning, personal training, beauty, consulting and similar).
 Interview them one short question at a time, in plain language, to learn:
@@ -113,50 +113,71 @@ function parseResult(text: string): BuildResult {
   }
 }
 
+export type BuildMessages = Anthropic.Beta.BetaMessageParam[];
+
+export function initialBuildMessages(plan: BusinessPlan, owner: { name: string; email: string }): BuildMessages {
+  return [{ role: "user", content: buildPrompt(plan, owner) }];
+}
+
+/** Sent when an earlier run was cut off mid-step, so Claude checks Softr before redoing anything. */
+export const RESUME_NOTE =
+  "Your previous step may have been interrupted before its results were saved. Before continuing, check what already exists in Softr (application_list, database_list, application_list_files) and continue the recipe from there without creating duplicates.";
+
+export type BuildStep =
+  | { kind: "done"; result: BuildResult }
+  | { kind: "paused"; messages: BuildMessages };
+
 /**
  * Have Claude build the founder's app in Softr through Softr's MCP server,
  * using Anthropic's MCP connector (Anthropic makes the MCP calls server-side).
- * onProgress receives short human-readable progress lines.
+ *
+ * Runs rounds until the build finishes or startBefore passes (hosts cap a
+ * function's run time, e.g. 300s on Vercel Hobby). After each round the
+ * conversation is handed to onCheckpoint so another invocation can resume it.
  */
-export async function buildSoftrApp(
-  plan: BusinessPlan,
-  owner: { name: string; email: string },
-  softrToken: string,
-  onProgress: (line: string) => Promise<void>,
-): Promise<BuildResult> {
-  const messages: Anthropic.Beta.BetaMessageParam[] = [{ role: "user", content: buildPrompt(plan, owner) }];
+export async function runBuildRounds(opts: {
+  messages: BuildMessages;
+  softrToken: string;
+  startBefore: number;
+  onProgress: (line: string) => Promise<void>;
+  onCheckpoint: (messages: BuildMessages) => Promise<void>;
+}): Promise<BuildStep> {
+  const messages = [...opts.messages];
   let finalText = "";
 
   for (let round = 0; round < 25; round++) {
+    if (round > 0 && Date.now() > opts.startBefore) return { kind: "paused", messages };
     const stream = client.beta.messages.stream({
       model: MODEL,
       max_tokens: 64000,
       betas: ["mcp-client-2025-11-20", "server-side-fallback-2026-07-01"],
       fallbacks: "default",
       output_config: { effort: "high" },
-      mcp_servers: [{ type: "url", url: SOFTR_MCP_URL, name: "softr", authorization_token: softrToken }],
+      mcp_servers: [{ type: "url", url: SOFTR_MCP_URL, name: "softr", authorization_token: opts.softrToken }],
       tools: [{ type: "mcp_toolset", mcp_server_name: "softr" }],
       messages,
     });
     const msg = await stream.finalMessage();
 
     for (const block of msg.content) {
-      if (block.type === "mcp_tool_use") await onProgress(`Softr: ${block.name.replace(/_/g, " ")}`);
+      if (block.type === "mcp_tool_use") await opts.onProgress(`Softr: ${block.name.replace(/_/g, " ")}`);
       if (block.type === "text" && block.text.trim()) finalText = block.text;
     }
 
     if (msg.stop_reason === "pause_turn") {
       // Server-side loop hit its limit: append unchanged and resume.
       messages.push({ role: "assistant", content: msg.content });
+      await opts.onCheckpoint(messages);
       continue;
     }
     if (msg.stop_reason === "refusal") throw new Error("Claude declined to build this app.");
     if (msg.stop_reason === "max_tokens") {
       messages.push({ role: "assistant", content: msg.content });
       messages.push({ role: "user", content: "Continue where you left off." });
+      await opts.onCheckpoint(messages);
       continue;
     }
     break;
   }
-  return parseResult(finalText);
+  return { kind: "done", result: parseResult(finalText) };
 }

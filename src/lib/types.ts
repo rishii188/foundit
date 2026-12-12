@@ -74,12 +74,15 @@ export interface Project {
   liveUrl: string | null;
   buildLog: BuildLogEntry[];
   error: string | null;
+  /** Saved Claude conversation so a long build can resume in a new function run (server only). */
+  buildState?: { messages: unknown[]; heartbeatAt: string; runs: number; runId: string } | null;
 }
 
 /** What the browser is allowed to see. */
-export type PublicProject = Omit<Project, "softrTokenEnc"> & { softrConnected: boolean };
+export type PublicProject = Omit<Project, "softrTokenEnc" | "buildState"> & { softrConnected: boolean };
 
 export function toPublic(p: Project): PublicProject {
-  const { softrTokenEnc, ...rest } = p;
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { softrTokenEnc, buildState, ...rest } = p;
   return { ...rest, softrConnected: Boolean(softrTokenEnc) };
 }

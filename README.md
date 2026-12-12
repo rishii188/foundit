@@ -26,7 +26,21 @@ npm run dev
 | Approve | `POST /api/projects/:id/approve` |
 | Build in Softr (background) | `POST /api/projects/:id/build`, then poll `GET /api/projects/:id` |
 
+## Sign-in
+Founders sign in with a 6-digit email code (Supabase Auth). With no Supabase settings (local dev only) everyone gets an
+anonymous id. Production refuses to run signed-out.
+
+## Long builds
+A Softr build takes longer than one Vercel function run (300s on Hobby). `src/lib/build-runner.ts` runs it in slices:
+each run saves Claude's conversation to the project, then calls `/api/projects/:id/build/continue` (HMAC-signed with
+`FOUNDIT_SECRET_KEY`) for the next slice. If a run dies, the next status poll resumes from the last checkpoint.
+
+## Deploy (Vercel + Supabase)
+1. Supabase: create a project, run `supabase/schema.sql` in the SQL editor. In Authentication > Emails > Magic Link,
+   make the template show `{{ .Token }}` so founders get a code.
+2. Vercel: import the GitHub repo, add the env vars from `.env.example`, deploy.
+3. Supabase Authentication > URL Configuration: set Site URL to the Vercel URL.
+
 ## Not done yet
-- Real sign-in (currently an anonymous cookie id; Supabase Auth next)
-- Durable background jobs for builds (currently `after()`; needs a long `maxDuration` host or a queue)
-- Launch (publish) button, bookings view, change requests
+- Change requests ("add a service", "change my prices") after launch
+- Phone app (Expo) on the same API routes

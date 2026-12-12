@@ -7,7 +7,9 @@ import { toPublic } from "@/lib/types";
 
 export const maxDuration = 300;
 
-type AppInfo = { url?: string; publishedUrl?: string; domain?: string; subdomain?: string; status?: string };
+// Shape of Softr's application_publish_status (checked 2026-12-12):
+// { state: "IDLE" | ..., error, liveUrl, hostnames: string[], next }
+type PublishStatus = { state?: string; error?: unknown; liveUrl?: string | null; hostnames?: string[] };
 
 /** The founder tapped Launch: publish their Softr app and record its live URL. */
 export async function POST(_req: Request, ctx: RouteContext<"/api/projects/[id]/publish">) {
@@ -22,14 +24,20 @@ export async function POST(_req: Request, ctx: RouteContext<"/api/projects/[id]/
 
   await callSoftrTool(token, "application_publish", { applicationId: p.softrAppId });
   // Wait for it to go live (up to ~3 minutes).
-  let info: AppInfo = {};
+  let info: PublishStatus = {};
   for (let i = 0; i < 36; i++) {
-    info = await callSoftrTool<AppInfo>(token, "application_publish_status", { applicationId: p.softrAppId });
-    if (typeof info === "object" && /live/i.test(String(info.status ?? ""))) break;
     await new Promise((r) => setTimeout(r, 5000));
+    info = await callSoftrTool<PublishStatus>(token, "application_publish_status", { applicationId: p.softrAppId });
+    if (typeof info !== "object" || info === null) info = {};
+    if (info.error || /fail|error/i.test(info.state ?? "")) {
+      await log(id, "Publishing failed");
+      return NextResponse.json({ error: "Softr couldn't publish the site. Try again in a minute." }, { status: 502 });
+    }
+    if (info.liveUrl) break;
   }
-  const liveUrl =
-    info.publishedUrl ?? info.url ?? (info.domain ? `https://${info.domain}` : info.subdomain ? `https://${info.subdomain}.softr.app` : null);
+  const host = info.hostnames?.[0];
+  const liveUrl = info.liveUrl ?? (host ? `https://${host}` : null);
+  if (!liveUrl) return NextResponse.json({ error: "Publishing is taking longer than usual. Check back in a few minutes." }, { status: 504 });
   await log(id, "Published");
   const updated = await store.update(id, { status: "published", liveUrl });
   return NextResponse.json(toPublic(updated));
