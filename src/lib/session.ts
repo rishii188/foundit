@@ -1,27 +1,43 @@
 import { randomUUID } from "node:crypto";
 import { cookies } from "next/headers";
 import { store } from "./store";
+import { authEnabled } from "./supabase/config";
+import { supabaseServer } from "./supabase/server";
 
-const COOKIE = "foundit_uid";
+const DEV_COOKIE = "foundit_uid";
+
+export interface CurrentUser {
+  id: string;
+  email: string | null;
+}
 
 /**
- * TEMPORARY identity: an anonymous id in an httpOnly cookie.
- * Replaced by Supabase Auth (email code / Google) in the auth step.
+ * The signed-in founder (Supabase Auth, email code), or null if signed out.
+ * Without Supabase settings (local dev only) everyone gets an anonymous cookie id.
  */
-export async function currentUserId(): Promise<string> {
+export async function currentUser(): Promise<CurrentUser | null> {
+  if (authEnabled) {
+    const supabase = await supabaseServer();
+    const { data } = await supabase.auth.getClaims();
+    const claims = data?.claims;
+    if (!claims?.sub) return null;
+    return { id: claims.sub, email: typeof claims.email === "string" ? claims.email : null };
+  }
+  if (process.env.NODE_ENV === "production") return null; // never run signed-out in production
   const jar = await cookies();
-  let id = jar.get(COOKIE)?.value;
+  let id = jar.get(DEV_COOKIE)?.value;
   if (!id) {
     id = randomUUID();
-    jar.set(COOKIE, id, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", maxAge: 60 * 60 * 24 * 365, path: "/" });
+    jar.set(DEV_COOKIE, id, { httpOnly: true, sameSite: "lax", maxAge: 60 * 60 * 24 * 365, path: "/" });
   }
-  return id;
+  return { id, email: null };
 }
 
 /** Load a project and check the caller owns it. */
 export async function ownedProject(id: string) {
-  const uid = await currentUserId();
+  const user = await currentUser();
+  if (!user) return null;
   const p = await store.get(id);
-  if (!p || p.ownerId !== uid) return null;
+  if (!p || p.ownerId !== user.id) return null;
   return p;
 }
