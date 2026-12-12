@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
+import { openSoftrSession, type SoftrSession } from "./softr";
 import { BusinessPlan, InterviewTurn, type ChatMessage } from "./types";
 
 export const MODEL = "claude-opus-5-5";
@@ -128,8 +129,16 @@ export type BuildStep =
   | { kind: "paused"; messages: BuildMessages };
 
 /**
- * Have Claude build the founder's app in Softr through Softr's MCP server,
- * using Anthropic's MCP connector (Anthropic makes the MCP calls server-side).
+ * How Claude reaches Softr during a build:
+ * - "connector" (default): Anthropic's MCP connector makes the Softr calls server-side.
+ * - "local": FoundIt connects to Softr's MCP server itself and hands Claude the tools as
+ *   ordinary client tools. Needed where Anthropic refuses the connector (e.g. sandboxed
+ *   dev environments), and it checkpoints after every tool call.
+ */
+const MCP_MODE = process.env.FOUNDIT_SOFTR_MCP === "local" ? "local" : "connector";
+
+/**
+ * Have Claude build the founder's app in Softr through Softr's MCP server.
  *
  * Runs rounds until the build finishes or startBefore passes (hosts cap a
  * function's run time, e.g. 300s on Vercel Hobby). After each round the
@@ -142,6 +151,10 @@ export async function runBuildRounds(opts: {
   onProgress: (line: string) => Promise<void>;
   onCheckpoint: (messages: BuildMessages) => Promise<void>;
 }): Promise<BuildStep> {
+  return MCP_MODE === "local" ? runLocalRounds(opts) : runConnectorRounds(opts);
+}
+
+async function runConnectorRounds(opts: Parameters<typeof runBuildRounds>[0]): Promise<BuildStep> {
   const messages = [...opts.messages];
   let finalText = "";
 
@@ -178,6 +191,85 @@ export async function runBuildRounds(opts: {
       continue;
     }
     break;
+  }
+  return { kind: "done", result: parseResult(finalText) };
+}
+
+/** Tools the recipe uses on most builds; the rest are deferred behind tool search to keep requests small. */
+const CORE_TOOLS = new Set([
+  "application_create", "application_open", "application_get", "application_list", "application_read_guide",
+  "application_set_name", "application_list_files", "application_read_file", "application_edit_file",
+  "application_write_files", "application_check", "application_list_patterns", "application_apply_pattern",
+  "application_register_data_source", "application_create_user_connection", "application_set_login",
+  "application_create_user_group", "application_configure_sign_up", "application_set_data_restriction",
+  "application_screenshot", "application_preview", "database_create", "database_list", "database_create_table",
+  "database_get_table", "database_create_field", "database_create_record", "database_create_records",
+  "integration_list",
+]);
+
+/** Softr tools Claude must never call during a build (the prompt also forbids them). */
+const BLOCKED_TOOLS = new Set(["application_publish", "application_set_domain", "application_set_subdomain", "database_delete", "application_remove_data_source"]);
+
+async function runLocalRounds(opts: Parameters<typeof runBuildRounds>[0]): Promise<BuildStep> {
+  const messages = [...opts.messages];
+  let finalText = "";
+  const softr: SoftrSession = await openSoftrSession(opts.softrToken);
+  try {
+    const softrTools = (await softr.listTools()).filter((t) => !BLOCKED_TOOLS.has(t.name));
+    const tools: Anthropic.Beta.BetaToolUnion[] = [
+      { type: "tool_search_tool_bm25_20251119", name: "tool_search_tool_bm25" },
+      ...softrTools.map((t) => ({
+        name: t.name,
+        description: t.description ?? "",
+        input_schema: t.inputSchema as Anthropic.Beta.BetaTool.InputSchema,
+        ...(CORE_TOOLS.has(t.name) ? {} : { defer_loading: true }),
+      })),
+    ];
+
+    for (let round = 0; round < 400; round++) {
+      if (round > 0 && Date.now() > opts.startBefore) return { kind: "paused", messages };
+      const stream = client.beta.messages.stream({
+        model: MODEL,
+        max_tokens: 64000,
+        output_config: { effort: "high" },
+        cache_control: { type: "ephemeral" },
+        tools,
+        messages,
+      });
+      const msg = await stream.finalMessage();
+      for (const block of msg.content) if (block.type === "text" && block.text.trim()) finalText = block.text;
+
+      if (msg.stop_reason === "refusal") throw new Error("Claude declined to build this app.");
+      if (msg.stop_reason === "pause_turn") {
+        messages.push({ role: "assistant", content: msg.content });
+        await opts.onCheckpoint(messages);
+        continue;
+      }
+      if (msg.stop_reason === "max_tokens") {
+        messages.push({ role: "assistant", content: msg.content });
+        messages.push({ role: "user", content: "Continue where you left off." });
+        await opts.onCheckpoint(messages);
+        continue;
+      }
+      if (msg.stop_reason !== "tool_use") break;
+
+      const results: Anthropic.Beta.BetaToolResultBlockParam[] = [];
+      for (const block of msg.content) {
+        if (block.type !== "tool_use") continue;
+        await opts.onProgress(`Softr: ${block.name.replace(/_/g, " ")}`);
+        if (BLOCKED_TOOLS.has(block.name)) {
+          results.push({ type: "tool_result", tool_use_id: block.id, is_error: true, content: "FoundIt does not allow this tool during a build." });
+          continue;
+        }
+        const r = await softr.call(block.name, (block.input ?? {}) as Record<string, unknown>);
+        results.push({ type: "tool_result", tool_use_id: block.id, is_error: r.isError, content: r.content });
+      }
+      messages.push({ role: "assistant", content: msg.content });
+      messages.push({ role: "user", content: results });
+      await opts.onCheckpoint(messages);
+    }
+  } finally {
+    await softr.close();
   }
   return { kind: "done", result: parseResult(finalText) };
 }
