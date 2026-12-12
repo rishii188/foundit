@@ -20,6 +20,8 @@ function blank(ownerId: string): Project {
   return {
     id: randomUUID(),
     ownerId,
+    founderName: null,
+    founderEmail: null,
     createdAt: now,
     updatedAt: now,
     status: "interviewing",

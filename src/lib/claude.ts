@@ -67,20 +67,25 @@ export interface BuildResult {
   summary: string;
 }
 
-function buildPrompt(plan: BusinessPlan) {
+function buildPrompt(plan: BusinessPlan, owner: { name: string; email: string }) {
   return `Build a Softr app for this service booking business. You are working in FoundIt's Softr workspace.
+
+OWNER (the founder, first Users row, Role Owner): ${owner.name} <${owner.email}>
 
 PLAN (JSON):
 ${JSON.stringify(plan, null, 2)}
 
-Do this, in order:
-1. Read the Softr guide playbook "new-app" first and follow it.
-2. Create a new app (not a classic app) named exactly "${plan.businessName}". Name it in its first calls.
-3. Create a database for it with tables: Services (name, description, duration minutes, price), Bookings (customer name, customer email, service -> Services, date and time, notes, status: Requested/Confirmed/Cancelled), and seed Services with the plan's services.
-4. Pages: a public home page using the plan's hero headline, subheadline, about text and call to action; a public services list; a booking request form that creates a Bookings record (status Requested); a signed-in "My bookings" page where customers see only their own bookings; and an owner-only admin page listing all bookings where the owner can confirm or cancel.
-5. Turn on customer sign-up and sign-in with email. Make sure customers can only read their own bookings and only the owner group can edit bookings and services.
-6. Check the app builds without errors, and fix anything that fails.
-7. Get a preview link with application_preview.
+Follow Softr's "new-app" playbook (application_read_guide topic "new-app", then the app's "new-app-pages" and "new-app-code" topics) WITHOUT subagents. This recipe has been proven end to end; follow it:
+1. application_create (workspace default) named exactly "${plan.businessName}", then in one step: application_open, database_create, integration_list (keep the SOFTR_TABLES id).
+2. Tables: Users (Name, Email, Role SELECT [Owner, Customer], Phone, Record ID RECORD_ID); Services (Name, Description LONG_TEXT, Duration (minutes) NUMBER, Price CURRENCY $, Active CHECKBOX); Bookings (Booking text, Customer LINKED_RECORD->Users inverse "Bookings", Service LINKED_RECORD->Services inverse "Bookings", Start DATETIME with time, Status SELECT [Requested #fcac00, Confirmed #386af5, Completed #20956f, Cancelled #e5484d], Notes LONG_TEXT).
+3. Register all three tables as data sources. Create the owner Users row (Role Owner, name and email given below).
+4. application_create_user_connection (email + name fields), application_set_login true, user groups "Owner" (Role IS_ONE_OF Owner) and "Customer" (Role IS_NONE_OF Owner, so self sign-ups count as customers), application_configure_sign_up OPEN_TO_PUBLIC.
+5. Data restriction on Bookings for the Customer group: VIEW, ALLOW_ONLY, MATCHING, Customer HAS_ANY_OF USER:::<Users Record ID field id>.
+6. application_check, then patterns: viewer-helper {owner: sees all, customer: own}; record-table for Bookings at /_app/bookings/ (with drawer, dialog, board; filters Service, Status; quickFilters upcoming/past/today on Start; ownedBy Customer; access both groups; create both groups; edit/delete Owner; scope {customer: "Customer"}); record-list for Services at /_app/services/ (drawer, formDialog; access both; create/edit/delete Owner).
+7. Look: edit src/styles.css primary/ring/sidebar-primary/sidebar-ring/chart-1/accent/sidebar-accent to a hue that fits the business (oklch(0.52 0.09 H) light, oklch(0.72 0.1 H) dark, accent oklch(0.95 0.03 H)), radius 1rem; set APP_NAME in src/lib/app.ts; app-shell pattern with nav Home, Bookings, Services (access both groups).
+8. Seed Services with the plan's services (Active true). Do not create fake bookings or fake customers.
+9. dashboard pattern at /_app/ with scope {"Bookings": {"customer": "Customer"}}: stats Requested and Confirmed, list of upcoming sessions, donut by status.
+10. application_check until clean; application_screenshot "/" as the owner (mobile) to confirm it renders.
 
 Hard rules:
 - Do NOT publish the app, set a domain, change billing, or touch any other app in the workspace.
@@ -115,10 +120,11 @@ function parseResult(text: string): BuildResult {
  */
 export async function buildSoftrApp(
   plan: BusinessPlan,
+  owner: { name: string; email: string },
   softrToken: string,
   onProgress: (line: string) => Promise<void>,
 ): Promise<BuildResult> {
-  const messages: Anthropic.Beta.BetaMessageParam[] = [{ role: "user", content: buildPrompt(plan) }];
+  const messages: Anthropic.Beta.BetaMessageParam[] = [{ role: "user", content: buildPrompt(plan, owner) }];
   let finalText = "";
 
   for (let round = 0; round < 25; round++) {

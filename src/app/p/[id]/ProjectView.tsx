@@ -276,13 +276,15 @@ function NumberField({ label, value, onChange }: { label: string; value: number;
 // ---------------- Build ----------------
 function Build({ project, onChange }: { project: PublicProject; onChange: (p: PublicProject) => void }) {
   const [busy, setBusy] = useState(false);
+  const [name, setName] = useState(project.founderName ?? "");
+  const [email, setEmail] = useState(project.founderEmail ?? "");
   const [err, setErr] = useState<string | null>(null);
 
   async function start() {
     setBusy(true);
     setErr(null);
     try {
-      onChange(await api<PublicProject>(`/api/projects/${project.id}/build`, { method: "POST" }));
+      onChange(await api<PublicProject>(`/api/projects/${project.id}/build`, { method: "POST", body: JSON.stringify({ name, email }) }));
     } catch (e) {
       setErr((e as Error).message);
     } finally {
@@ -321,8 +323,23 @@ function Build({ project, onChange }: { project: PublicProject; onChange: (p: Pu
           until you tap Launch.
         </p>
       </div>
+      <Card title="Your owner login">
+        <p className="text-sm text-stone-600">You&apos;ll sign in to your site with this email to manage bookings.</p>
+        <Field label="Your name" value={name} onChange={setName} />
+        <label className="block text-sm text-stone-500">
+          Email
+          <input
+            type="email"
+            inputMode="email"
+            autoComplete="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            className="mt-1 w-full rounded-xl border border-stone-200 bg-white px-3 py-2 text-base text-stone-900 outline-none focus:border-teal-600"
+          />
+        </label>
+      </Card>
       {err && <p className="text-sm text-red-700">{err}</p>}
-      <button onClick={start} disabled={busy} className="rounded-2xl bg-teal-700 px-6 py-4 font-semibold text-white disabled:opacity-60">
+      <button onClick={start} disabled={busy || !name.trim() || !email.trim()} className="rounded-2xl bg-teal-700 px-6 py-4 font-semibold text-white disabled:opacity-60">
         {project.status === "failed" ? "Try again" : "Build my site"}
       </button>
     </div>

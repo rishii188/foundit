@@ -57,6 +57,8 @@ export interface BuildLogEntry {
 export interface Project {
   id: string;
   ownerId: string;
+  founderName: string | null;
+  founderEmail: string | null;
   createdAt: string;
   updatedAt: string;
   status: ProjectStatus;

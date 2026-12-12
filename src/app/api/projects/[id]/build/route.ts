@@ -1,4 +1,5 @@
 import { after, NextResponse } from "next/server";
+import { z } from "zod";
 import { buildSoftrApp } from "@/lib/claude";
 import { softrTokenFor } from "@/lib/softr-token";
 import { ownedProject } from "@/lib/session";
@@ -9,7 +10,9 @@ import { toPublic } from "@/lib/types";
 export const maxDuration = 800;
 
 /** Start building the founder's Softr app. Poll GET /api/projects/[id] for progress. */
-export async function POST(_req: Request, ctx: RouteContext<"/api/projects/[id]/build">) {
+const Body = z.object({ name: z.string().trim().min(1).max(100), email: z.string().trim().email().max(200) });
+
+export async function POST(req: Request, ctx: RouteContext<"/api/projects/[id]/build">) {
   const { id } = await ctx.params;
   const p = await ownedProject(id);
   if (!p) return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -19,13 +22,16 @@ export async function POST(_req: Request, ctx: RouteContext<"/api/projects/[id]/
   const token = softrTokenFor(p);
   if (!token) return NextResponse.json({ error: "Softr is not connected" }, { status: 500 });
 
+  const founder = Body.safeParse(await req.json().catch(() => null));
+  if (!founder.success) return NextResponse.json({ error: "Enter your name and email" }, { status: 400 });
+
   const plan = p.plan;
-  const updated = await store.update(id, { status: "building", error: null, buildLog: [] });
+  const updated = await store.update(id, { status: "building", error: null, buildLog: [], founderName: founder.data.name, founderEmail: founder.data.email });
   await log(id, "Starting build");
 
   after(async () => {
     try {
-      const result = await buildSoftrApp(plan, token, (line) => log(id, line));
+      const result = await buildSoftrApp(plan, founder.data, token, (line) => log(id, line));
       await store.update(id, {
         status: result.applicationId ? "built" : "failed",
         softrAppId: result.applicationId,
