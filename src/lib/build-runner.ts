@@ -18,7 +18,7 @@ const START_BUDGET_SECONDS = Number(process.env.BUILD_START_BUDGET_SECONDS ?? 15
 export const STALE_SECONDS = RUN_SECONDS + 60;
 const MAX_RUNS = 12;
 
-function secret() {
+export function secret() {
   const s = process.env.FOUNDIT_SECRET_KEY;
   if (!s || s.length < 32) throw new Error("FOUNDIT_SECRET_KEY must be set to at least 32 characters");
   return s;

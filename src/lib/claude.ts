@@ -7,7 +7,7 @@ export const MODEL = "claude-opus-5-5";
 const SOFTR_MCP_URL = "https://mcp.softr.io/mcp";
 
 // FOUNDIT_ANTHROPIC_API_KEY wins: Claude Code cloud sessions hide ANTHROPIC_API_KEY.
-const client = new Anthropic({ apiKey: process.env.FOUNDIT_ANTHROPIC_API_KEY ?? process.env.ANTHROPIC_API_KEY });
+export const client = new Anthropic({ apiKey: process.env.FOUNDIT_ANTHROPIC_API_KEY ?? process.env.ANTHROPIC_API_KEY });
 
 const INTERVIEW_SYSTEM = `You are FoundIt, a friendly startup co-founder helping a first-time solo founder launch a service booking business (tutoring, coaching, cleaning, personal training, beauty, consulting and similar).
 Interview them one short question at a time, in plain language, to learn:
