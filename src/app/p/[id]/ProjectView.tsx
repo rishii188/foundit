@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { BusinessPlan, PublicProject } from "@/lib/types";
+import TeamView from "./TeamView";
 
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, { headers: { "Content-Type": "application/json" }, ...init });
@@ -360,6 +361,7 @@ function Dashboard({ project, onChange }: { project: PublicProject; onChange: (p
   const [bookings, setBookings] = useState<Booking[] | null>(null);
   const [launching, setLaunching] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [tab, setTab] = useState<"team" | "business">("team");
 
   useEffect(() => {
     let alive = true;
@@ -413,6 +415,18 @@ function Dashboard({ project, onChange }: { project: PublicProject; onChange: (p
         {err && <p className="mt-3 text-sm text-red-100">{err}</p>}
       </div>
 
+      <div className="grid grid-cols-2 gap-1 rounded-2xl bg-stone-200 p-1 text-sm font-semibold">
+        {(["team", "business"] as const).map((t) => (
+          <button key={t} onClick={() => setTab(t)} className={"rounded-xl py-2 " + (tab === t ? "bg-white shadow-sm" : "text-stone-600")}>
+            {t === "team" ? "Your AI team" : "Bookings"}
+          </button>
+        ))}
+      </div>
+
+      {tab === "team" && <TeamView project={project} />}
+
+      {tab === "business" && (
+      <>
       <Card title="Bookings">
         {bookings === null && <p className="text-sm text-stone-500">Loading…</p>}
         {bookings?.length === 0 && <p className="text-sm text-stone-500">No bookings yet. Share your link to get your first one.</p>}
@@ -434,6 +448,8 @@ function Dashboard({ project, onChange }: { project: PublicProject; onChange: (p
           {plan.firstSteps.slice(0, 5).map((s, i) => <li key={i}>{s}</li>)}
         </ol>
       </Card>
+      </>
+      )}
     </div>
   );
 }

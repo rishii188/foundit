@@ -13,6 +13,8 @@ export interface Store {
   create(ownerId: string): Promise<Project>;
   get(id: string): Promise<Project | null>;
   listByOwner(ownerId: string): Promise<Project[]>;
+  /** Projects whose site is live (for the AI workers' daily run). */
+  listPublished(): Promise<Project[]>;
   update(id: string, patch: Partial<Project>): Promise<Project>;
 }
 
@@ -71,6 +73,9 @@ const fileStore: Store = {
       .filter((p) => p.ownerId === ownerId)
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   },
+  async listPublished() {
+    return Object.values(await readAll()).filter((p) => p.status === "published");
+  },
   async update(id, patch) {
     const all = await readAll();
     if (!all[id]) throw new Error(`Project ${id} not found`);
@@ -112,6 +117,11 @@ const supabaseStore: Store = {
       .select("data")
       .eq("owner_id", ownerId)
       .order("updated_at", { ascending: false });
+    if (error) throw error;
+    return (data ?? []).map((r) => r.data as Project);
+  },
+  async listPublished() {
+    const { data, error } = await supabase().from("projects").select("data").eq("data->>status", "published");
     if (error) throw error;
     return (data ?? []).map((r) => r.data as Project);
   },
