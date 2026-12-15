@@ -104,7 +104,10 @@ function Interview({ project, onChange }: { project: PublicProject; onChange: (p
     }
   }, [project.interview.length, send]);
 
-  useEffect(() => bottom.current?.scrollIntoView({ behavior: "smooth" }), [project.interview.length, busy]);
+  // Braces matter: newer browsers return a Promise from scrollIntoView, and React treats an effect's return value as its cleanup.
+  useEffect(() => {
+    bottom.current?.scrollIntoView({ behavior: "smooth" });
+  }, [project.interview.length, busy]);
 
   async function writePlan() {
     setBusy(true);
